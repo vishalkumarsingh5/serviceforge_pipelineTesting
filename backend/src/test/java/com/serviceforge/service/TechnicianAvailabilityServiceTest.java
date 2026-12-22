@@ -5,19 +5,13 @@ import com.serviceforge.model.Job;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * Note for anyone extending this suite: this class covers the happy path and the one conflict
- * case Feature 1 actually catches (an exact start-time match). It does NOT test a genuine
- * interval overlap with a different start time — see
- * pipeline/features/feature-1-technician-availability.md, "Known issue," and
- * TechnicianAvailabilityService.bookJob(...) for why. Adding that test is part of the exercise,
- * not an oversight to quietly fix here.
- */
 class TechnicianAvailabilityServiceTest {
 
     private MockDataStore dataStore;
@@ -56,5 +50,65 @@ class TechnicianAvailabilityServiceTest {
         LocalDateTime end = start.plusHours(1);
 
         assertThrows(IllegalArgumentException.class, () -> service.bookJob(999L, "Nobody", start, end));
+    }
+
+    @Test
+    void rejectsAPartialOverlapThatStartsInsideAnExistingJob() {
+        bookOnTomorrow(2L, 9, 11);
+
+        assertThrows(IllegalStateException.class, () -> bookOnTomorrow(2L, 10, 12));
+    }
+
+    @Test
+    void allowsABookingThatStartsExactlyWhenAnExistingJobEnds() {
+        bookOnTomorrow(2L, 9, 11);
+
+        assertDoesNotThrow(() -> bookOnTomorrow(2L, 11, 12));
+    }
+
+    @Test
+    void allowsABookingThatEndsExactlyWhenAnExistingJobStarts() {
+        bookOnTomorrow(2L, 9, 11);
+
+        assertDoesNotThrow(() -> bookOnTomorrow(2L, 8, 9));
+    }
+
+    @Test
+    void rejectsABookingThatFullyContainsAnExistingJob() {
+        bookOnTomorrow(2L, 9, 11);
+
+        assertThrows(IllegalStateException.class, () -> bookOnTomorrow(2L, 8, 12));
+    }
+
+    @Test
+    void rejectsABookingWithAnIdenticalInterval() {
+        bookOnTomorrow(2L, 9, 11);
+
+        assertThrows(IllegalStateException.class, () -> bookOnTomorrow(2L, 9, 11));
+    }
+
+    @Test
+    void allowsOverlappingTimesForADifferentTechnician() {
+        bookOnTomorrow(2L, 9, 11);
+
+        assertDoesNotThrow(() -> bookOnTomorrow(3L, 10, 12));
+    }
+
+    @Test
+    void rejectsAnOverlapWithAnyOfMultipleExistingJobs() {
+        bookOnTomorrow(2L, 9, 10);
+        bookOnTomorrow(2L, 13, 14);
+
+        assertThrows(IllegalStateException.class, () -> bookOnTomorrow(2L, 12, 30, 13, 30));
+    }
+
+    private void bookOnTomorrow(Long technicianId, int startHour, int endHour) {
+        bookOnTomorrow(technicianId, startHour, 0, endHour, 0);
+    }
+
+    private void bookOnTomorrow(Long technicianId, int startHour, int startMinute, int endHour, int endMinute) {
+        LocalDate day = LocalDate.now().plusDays(1);
+        service.bookJob(technicianId, "Overlap Test",
+                day.atTime(startHour, startMinute), day.atTime(endHour, endMinute));
     }
 }
